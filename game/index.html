@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comet Circuit — Top-Down Racing</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0c1420; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #eef3f8; }
+  #game { position: fixed; inset: 0; display: block; }
+  .hud { position: fixed; z-index: 5; pointer-events: none; text-shadow: 0 2px 6px rgba(0,0,0,.7); }
+  .panel { background: rgba(8, 16, 28, .62); border: 1px solid rgba(255,255,255,.22);
+           border-radius: 10px; padding: 8px 14px; backdrop-filter: blur(2px); }
+  #hud-lap { top: 14px; left: 14px; }
+  #hud-lap .lap { font-size: 30px; font-weight: 800; letter-spacing: 1px; line-height: 1; }
+  #hud-lap .lap small { font-size: 15px; font-weight: 600; color: #9fc4ff; }
+  #hud-lap .pos { font-size: 20px; font-weight: 800; color: #ffd23f; margin-top: 2px; }
+  #hud-lap .pos small { font-size: 12px; color: #cfe0f2; font-weight: 600; }
+  #hud-time { top: 14px; right: 14px; text-align: right; min-width: 190px; }
+  #hud-time .t { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #hud-time .sub { font-size: 13px; color: #bcd2ea; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  #hud-speed { bottom: 16px; right: 16px; text-align: right; }
+  #hud-speed .num { font-size: 56px; font-weight: 800; line-height: .95; font-variant-numeric: tabular-nums; }
+  #hud-speed .unit { font-size: 15px; font-weight: 700; color: #9fc4ff; letter-spacing: 2px; }
+  #hud-speed .gear { font-size: 13px; color: #ffd23f; font-weight: 700; margin-top: 2px; letter-spacing: 1px; }
+  #hud-hint { bottom: 16px; left: 50%; transform: translateX(-50%); text-align: center; font-size: 12.5px; color: #c8d8ea; line-height: 1.55; }
+  #hud-hint b { color: #fff; }
+  #banner { top: 22%; left: 50%; transform: translateX(-50%); text-align: center; width: 100%; }
+  #banner .big { font-size: 92px; font-weight: 900; letter-spacing: 4px; color: #ffd23f;
+                 text-shadow: 0 4px 0 rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.6); }
+  #banner .mid { font-size: 30px; font-weight: 700; color: #fff; margin-top: 6px; }
+  #banner .small { font-size: 16px; color: #cfe0f2; margin-top: 8px; }
+  #overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center;
+             justify-content: center; background: rgba(5, 10, 18, .55); }
+  #overlay .card { background: rgba(10, 20, 36, .92); border: 1px solid rgba(255,255,255,.25);
+                   border-radius: 16px; padding: 30px 44px; text-align: center; max-width: 640px;
+                   box-shadow: 0 18px 60px rgba(0,0,0,.6); }
+  #overlay h1 { font-size: 46px; font-weight: 900; letter-spacing: 3px; color: #ffd23f; }
+  #overlay h1 span { color: #4da3ff; }
+  #overlay h2 { font-size: 15px; font-weight: 600; color: #9fc4ff; letter-spacing: 4px; margin-top: 4px; }
+  #overlay p { font-size: 15px; line-height: 1.65; color: #d7e4f2; margin-top: 14px; }
+  #overlay .keys { font-size: 13.5px; color: #a9bed6; margin-top: 10px; line-height: 1.8; }
+  #overlay .keys b { color: #fff; background: rgba(255,255,255,.14); border-radius: 4px; padding: 1px 7px; }
+  #start-btn { pointer-events: auto; cursor: pointer; margin-top: 20px; font-size: 20px; font-weight: 800;
+               letter-spacing: 2px; color: #08131f; background: #ffd23f; border: none; border-radius: 10px;
+               padding: 13px 42px; box-shadow: 0 6px 0 #b98d12, 0 10px 24px rgba(0,0,0,.45); }
+  #start-btn:hover { background: #ffe066; }
+  #start-btn:active { transform: translateY(3px); box-shadow: 0 3px 0 #b98d12; }
+  #results { display: none; text-align: left; margin-top: 16px; font-size: 15px; }
+  #results table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  #results td { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,.12); font-variant-numeric: tabular-nums; }
+  #results td:last-child { text-align: right; font-weight: 700; }
+  #results .you { color: #ffd23f; font-weight: 800; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+
+<div id="hud-lap" class="hud panel hidden">
+  <div class="lap">LAP <span id="lap-now">1</span><small>/3</small></div>
+  <div class="pos"><span id="pos-now">4th</span> <small>POSITION</small></div>
+</div>
+<div id="hud-time" class="hud panel hidden">
+  <div class="t" id="time-now">0:00.00</div>
+  <div class="sub">BEST LAP <span id="best-now">--:--.--</span></div>
+  <div class="sub">LAST LAP <span id="last-now">--:--.--</span></div>
+</div>
+<div id="hud-speed" class="hud hidden">
+  <div class="num" id="speed-now">0</div>
+  <div class="unit">KM/H</div>
+  <div class="gear" id="gear-now">1ST GEAR</div>
+</div>
+<div id="hud-hint" class="hud hidden">
+  <b>&#8592;&#8593;&#8595;&#8594;</b> / <b>WASD</b> drive &nbsp; <b>SPACE</b> handbrake<br>
+  <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>M</b> sound &nbsp; <b>A</b> autopilot
+</div>
+<div id="banner" class="hud hidden">
+  <div class="big" id="banner-big"></div>
+  <div class="mid" id="banner-mid"></div>
+  <div class="small" id="banner-small"></div>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <h1>COMET <span>CIRCUIT</span></h1>
+    <h2>TOP-DOWN GRAND PRIX &middot; 3 LAPS &middot; 4 CARS</h2>
+    <p>Race the comet-blue Comet GT around the twisting Harbor Loop against three
+    rivals. Brake early for the hairpin, hug the racing line through the esses,
+    and mind the grass &mdash; it eats speed. First across the checkered line after
+    3 laps wins.</p>
+    <div class="keys">
+      <b>&#8592; &#8593; &#8595; &#8594;</b> or <b>W A S D</b> steer &amp; throttle &nbsp;&middot;&nbsp;
+      <b>SPACE</b> handbrake drift<br>
+      <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>M</b> sound &nbsp; <b>A</b> autopilot demo
+    </div>
+    <div id="results"></div>
+    <button id="start-btn" type="button">START RACE</button>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
